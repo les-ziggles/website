@@ -89,10 +89,31 @@ for (const file of htmlFiles) {
 
   // Structured data
   for (const block of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    let parsed;
     try {
-      JSON.parse(block[1]);
+      parsed = JSON.parse(block[1]);
     } catch {
       report(errors, 'invalid JSON-LD');
+      continue;
+    }
+    const nodes = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+    for (const node of nodes) {
+      if (node?.['@type'] !== 'Event' && node?.['@type'] !== 'SportsEvent') continue;
+      for (const field of ['name', 'description', 'startDate', 'endDate', 'eventStatus', 'eventAttendanceMode', 'image', 'location', 'organizer', 'performer', 'offers']) {
+        if (!node[field]) report(errors, `${node['@type']} "${node.name ?? '?'}" missing "${field}"`);
+      }
+      if (typeof node.image === 'string' && (!node.image.startsWith(SITE) || !resolves(node.image))) {
+        report(errors, `${node['@type']} image does not resolve: ${node.image}`);
+      }
+      const offer = node.offers;
+      if (offer && typeof offer === 'object') {
+        for (const field of ['priceCurrency', 'availability', 'url', 'validFrom']) {
+          if (!offer[field]) report(errors, `${node['@type']} "${node.name ?? '?'}" offers missing "${field}"`);
+        }
+        if (offer.price === undefined || offer.price === null) {
+          report(errors, `${node['@type']} "${node.name ?? '?'}" offers missing "price"`);
+        }
+      }
     }
   }
   if (!html.includes('"@type":"SportsOrganization"')) report(errors, 'missing Organization JSON-LD');
